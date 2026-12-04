@@ -29,7 +29,7 @@ async function abFetch(url, bodyObj) {
   return json.body;
 }
 
-async function aiChat(item, maxRetries = 3) {
+async function aiChat(item, maxRetries = 5) {
   const senderName = item.senderName || '某位用户';
   const senderOid = item.senderOid || '未知OID';
   const userMessage = item.comment || ''; 
