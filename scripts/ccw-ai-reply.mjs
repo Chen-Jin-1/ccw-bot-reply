@@ -64,8 +64,8 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 10, 
-      replyWindowSize: 10 
+      floorWindowSize: 20, 
+      replyWindowSize: 20
     });
 
     // 核心修改：取 window 或者是 replies 字段（根据你 JSON 里的实际情况）
@@ -86,7 +86,7 @@ async function fetchContext(item) {
       // 单条超过 50 字截断
       let safeContent = msg.content;
       if (safeContent.length > 150) {
-        safeContent = safeContent.slice(0, 47) + '...';
+        // safeContent = safeContent.slice(0, 47) + '...';
       }
 
       histories.push({
