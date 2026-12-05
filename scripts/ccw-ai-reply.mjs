@@ -63,8 +63,8 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 20, 
-      replyWindowSize: 20
+      floorWindowSize: 15, 
+      replyWindowSize: 15
     });
 
     const messages = res.replies.window || [];
@@ -82,9 +82,9 @@ async function fetchContext(item) {
       
       // ================= 头尾保留截断法 =================
       let safeContent = msg.content;
-      if (safeContent.length > 150) {
+      if (safeContent.length > 105) {
         // 截取前 75 个字符和后 75 个字符，中间用省略号代替
-        safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
+        safeContent = safeContent.slice(0, 50) + '...' + safeContent.slice(-50);
       }
       // =================================================
 
