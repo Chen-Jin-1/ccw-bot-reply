@@ -63,16 +63,17 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 10, 
-      replyWindowSize: 10
+      floorWindowSize: 20, 
+      replyWindowSize: 20
     });
 
-    const messages = res.replies.window || [];
-    const rawMessages = [];
+    const messages = res.replies?.window || [];
+    const histories = [];
+
+    // 老老实实把 window 里有的全拿出来
     for (const msg of messages) {
       if (!msg.content) continue;
-      if (msg.id === Number(item.target.commentId)) continue;
-
+      
       const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
       
       let safeContent = msg.content;
@@ -80,55 +81,49 @@ async function fetchContext(item) {
         safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
       }
 
-      // 先把它们按时间顺序存起来
-      rawMessages.push({
+      histories.push({
         isSelf: isSelf,
         name: msg.commenter?.name || '用户',
         content: safeContent
       });
     }
 
-    // ================= 转换格式大法 =================
-    const histories = [];
+    // 转换成 CCW 接口要求的 { user, assistant } 格式
+    const finalHistories = [];
     let currentUserMsg = null;
     let currentBotMsg = null;
 
-    for (const msg of rawMessages) {
+    for (const msg of histories) {
       if (!msg.isSelf) {
-        // 如果是用户说的话
-        if (currentUserMsg && currentBotMsg) {
-          // 如果前面已经攒齐了一对，先推入数组，清空重新攒
-          histories.push({ user: currentUserMsg, assistant: currentBotMsg });
-          currentUserMsg = null;
-          currentBotMsg = null;
-        } else if (currentUserMsg && !currentBotMsg) {
-          // 如果连续两句 user，合并起来
+        if (currentUserMsg && !currentBotMsg) {
           currentUserMsg += '\n' + `[${msg.name}]: ${msg.content}`;
-          continue;
+        } else if (currentUserMsg && currentBotMsg) {
+          finalHistories.push({ user: currentUserMsg, assistant: currentBotMsg });
+          currentUserMsg = `[${msg.name}]: ${msg.content}`;
+          currentBotMsg = null;
+        } else {
+          currentUserMsg = `[${msg.name}]: ${msg.content}`;
         }
-        currentUserMsg = `[${msg.name}]: ${msg.content}`;
       } else {
-        // 如果是 BOT 说的话
+        // 遇到 BOT 发言，如果前面没有 user，说明这是很久以前的断层，兜底一下
         if (!currentUserMsg) {
-          // 如果第一句就是 BOT 说的（没有前文），随便给个占位
           currentUserMsg = "[系统提示]: （无前文）";
         }
         currentBotMsg = msg.content;
-        
-        // 攒齐一对，推入数组
-        histories.push({ user: currentUserMsg, assistant: currentBotMsg });
+        finalHistories.push({ user: currentUserMsg, assistant: currentBotMsg });
         currentUserMsg = null;
         currentBotMsg = null;
       }
     }
 
-    // 如果最后剩下一句用户的提问，没有 BOT 的回复，把它作为最后一条 user 记录
+    // 如果最后剩下一句话，比如当前正在回复的这条
     if (currentUserMsg && !currentBotMsg) {
-       histories.push({ user: currentUserMsg, assistant: "……" });
+       finalHistories.push({ user: currentUserMsg, assistant: "……" });
     }
 
-    // 最后只取最近的 5 对
-    return histories.slice(-5);
+    // 只取最近的 5 对
+    return finalHistories.slice(-5);
+    
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
     return []; 
