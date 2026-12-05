@@ -104,6 +104,7 @@ async function fetchContext(item) {
       }
     }
 
+    console.log("debug", JSON.stringify(mergedHistories));
     // 只取最后 10 条
     return mergedHistories.slice(-5);
     
@@ -239,7 +240,7 @@ async function main() {
       reply = await aiChat(item, histories);
     } catch (e) {
       console.error(`[ai error] id=${commentId}`, e.message);
-      unreadIdsToMark.pop()
+      unreadIdsToMark.pop();
       continue;
     }
     if (!reply) continue;
