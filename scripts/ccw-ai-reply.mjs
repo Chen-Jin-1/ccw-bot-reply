@@ -68,46 +68,67 @@ async function fetchContext(item) {
     });
 
     const messages = res.replies.window || [];
-    const histories = [];
-    
-    const targetId = Number(item.target.commentId);
-
+    const rawMessages = [];
     for (const msg of messages) {
       if (!msg.content) continue;
-      
-      // 只有目标评论本身不需要放进 histories，其他前因后果都要留着！
-      if (msg.id === targetId) continue;
+      if (msg.id === Number(item.target.commentId)) continue;
 
       const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
       
-      // ================= 头尾保留截断法 =================
       let safeContent = msg.content;
-      if (safeContent.length > 105) {
-        // 截取前 75 个字符和后 75 个字符，中间用省略号代替
-        safeContent = safeContent.slice(0, 50) + '...' + safeContent.slice(-50);
+      if (safeContent.length > 150) {
+        safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
       }
-      // =================================================
 
-      histories.push({
-        role: isSelf ? 'assistant' : 'user',
-        content: `[${msg.commenter?.name || '用户'}]: ${JSON.stringify(safeContent)}`
+      // 先把它们按时间顺序存起来
+      rawMessages.push({
+        isSelf: isSelf,
+        name: msg.commenter?.name || '用户',
+        content: safeContent
       });
     }
 
-    // 合并连续的相同 role（防止接口报错）
-    const mergedHistories = [];
-    for (const h of histories) {
-      if (mergedHistories.length > 0 && mergedHistories[mergedHistories.length - 1].role === h.role) {
-        mergedHistories[mergedHistories.length - 1].content += `\n${h.content}`;
+    // ================= 转换格式大法 =================
+    const histories = [];
+    let currentUserMsg = null;
+    let currentBotMsg = null;
+
+    for (const msg of rawMessages) {
+      if (!msg.isSelf) {
+        // 如果是用户说的话
+        if (currentUserMsg && currentBotMsg) {
+          // 如果前面已经攒齐了一对，先推入数组，清空重新攒
+          histories.push({ user: currentUserMsg, assistant: currentBotMsg });
+          currentUserMsg = null;
+          currentBotMsg = null;
+        } else if (currentUserMsg && !currentBotMsg) {
+          // 如果连续两句 user，合并起来
+          currentUserMsg += '\n' + `[${msg.name}]: ${msg.content}`;
+          continue;
+        }
+        currentUserMsg = `[${msg.name}]: ${msg.content}`;
       } else {
-        mergedHistories.push(h);
+        // 如果是 BOT 说的话
+        if (!currentUserMsg) {
+          // 如果第一句就是 BOT 说的（没有前文），随便给个占位
+          currentUserMsg = "[系统提示]: （无前文）";
+        }
+        currentBotMsg = msg.content;
+        
+        // 攒齐一对，推入数组
+        histories.push({ user: currentUserMsg, assistant: currentBotMsg });
+        currentUserMsg = null;
+        currentBotMsg = null;
       }
     }
 
-    console.log("debug", JSON.stringify(mergedHistories));
-    // 只取最后 10 条
-    return mergedHistories.slice(-5);
-    
+    // 如果最后剩下一句用户的提问，没有 BOT 的回复，把它作为最后一条 user 记录
+    if (currentUserMsg && !currentBotMsg) {
+       histories.push({ user: currentUserMsg, assistant: "……" });
+    }
+
+    // 最后只取最近的 5 对
+    return histories.slice(-5);
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
     return []; 
