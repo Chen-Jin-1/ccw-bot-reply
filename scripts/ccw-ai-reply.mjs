@@ -63,8 +63,8 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 15, 
-      replyWindowSize: 15
+      floorWindowSize: 10, 
+      replyWindowSize: 10
     });
 
     const messages = res.replies.window || [];
@@ -105,7 +105,7 @@ async function fetchContext(item) {
     }
 
     // 只取最后 10 条
-    return mergedHistories.slice(-10);
+    return mergedHistories.slice(-5);
     
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
@@ -173,17 +173,16 @@ CCW 的表情包在网页上显示得很大，像一张小图。
       });
       
       const json = await res.json();
+      if (json.code === "0001") {
+        console.error(json.msg);
+        break;
+      }
       if (json.status !== 200) throw new Error(`code=${json.code}, msg=${json.msg}`);
       
       const text = json.body?.text;
       if (!text) throw new Error('返回内容为空');
 
-      // 白名单过滤：如果 AI 瞎编了不在总字典里的表情，直接删掉
-      let safeReply = text.replace(/\([^)]+\)/g, (match) => {
-        return ALL_EMOJIS.includes(match) ? match : '';
-      });
-
-      return safeReply;
+      return text;
     } catch (e) {
       console.log(`[ai warn] 第 ${attempt} 次请求失败: ${e.message}`);
       if (attempt === maxRetries) throw new Error(`AI 连续 ${maxRetries} 次请求失败`);
@@ -235,11 +234,12 @@ async function main() {
     // 拉取上下文
     const histories = await fetchContext(item);
     
-        let reply;
+    let reply;
     try {
       reply = await aiChat(item, histories);
     } catch (e) {
       console.error(`[ai error] id=${commentId}`, e.message);
+      unreadIdsToMark.pop()
       continue;
     }
     if (!reply) continue;
