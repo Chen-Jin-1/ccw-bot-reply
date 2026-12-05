@@ -64,26 +64,52 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 20, 
-      replyWindowSize: 10
+      floorWindowSize: 10, 
+      replyWindowSize: 10 
     });
 
+    // 核心修改：取 window 或者是 replies 字段（根据你 JSON 里的实际情况）
+    const messages = res.replies || [];
     const histories = [];
-    const floors = res.floors || [];
     
-    for (const f of floors) {
-      if (!f.content) continue;
-      const isSelf = String(f.commenter?.accountOid) === BOT_OID;
+    const targetId = Number(item.target.commentId);
+
+    for (const msg of messages) {
+      if (!msg.content) continue;
       
+      // 不要把自己当前正在回复的这条（目标消息）塞进 histories
+      // 因为等一下我们会在 aiBody 的 text 字段里传它，重复传会让 AI 混乱
+      if (msg.id === targetId) continue;
+
+      const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
+      
+      // 单条超过 50 字截断
+      let safeContent = msg.content;
+      if (safeContent.length > 150) {
+        safeContent = safeContent.slice(0, 47) + '...';
+      }
+
       histories.push({
         role: isSelf ? 'assistant' : 'user',
-        // 防注入转义
-        content: `[${f.commenter?.name || '用户'}]: ${JSON.stringify(f.content)}`
+        content: `[${msg.commenter?.name || '用户'}]: ${JSON.stringify(safeContent)}`
       });
     }
+
+    // 核心修复：合并连续的相同 role
+    // 如果两条都是 user（比如别人连发两句），把它们合并成一条，防止接口报错
+    const mergedHistories = [];
+    for (const h of histories) {
+      if (mergedHistories.length > 0 && mergedHistories[mergedHistories.length - 1].role === h.role) {
+        // 如果和上一条角色相同，拼接到上一条去
+        mergedHistories[mergedHistories.length - 1].content += `\n${h.content}`;
+      } else {
+        mergedHistories.push(h);
+      }
+    }
+
+    // 只取最后 5 条
+    return mergedHistories.slice(-10);
     
-    // 限制只取最近 10 条
-    return histories.slice(-10); 
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
     return []; 
