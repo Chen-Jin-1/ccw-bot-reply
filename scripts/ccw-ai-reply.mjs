@@ -69,7 +69,7 @@ async function fetchContext(item) {
     });
 
     // 核心修改：取 window 或者是 replies 字段（根据你 JSON 里的实际情况）
-    const messages = res.replies || [];
+    const messages = res.replies.window || [];
     const histories = [];
     
     const targetId = Number(item.target.commentId);
@@ -149,7 +149,7 @@ ${emojiPrompt}
 
 [表情包排版要求]
 CCW 的表情包在网页上显示得很大，像一张小图。
-为了不影响文字阅读，**如果你要使用表情包，请务必在表情包前面加上换行符（\n）**，让表情包单独占一行，不要让它和文字挤在同一行！
+为了不影响文字阅读，**如果你要使用表情包，请务必在表情包前面加上换行符（\n）**，让表情包单独占一行，不要让它在文字后面！
 `;
 
   const aiBody = {
