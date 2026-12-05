@@ -54,7 +54,6 @@ async function abFetch(url, bodyObj) {
   return json.body;
 }
 
-// ================= 2. 拉取上下文 =================
 async function fetchContext(item) {
   if (!item.target?.commentId || !item.subjectOid) return [];
 
@@ -68,7 +67,6 @@ async function fetchContext(item) {
       replyWindowSize: 20
     });
 
-    // 核心修改：取 window 或者是 replies 字段（根据你 JSON 里的实际情况）
     const messages = res.replies.window || [];
     const histories = [];
     
@@ -77,17 +75,18 @@ async function fetchContext(item) {
     for (const msg of messages) {
       if (!msg.content) continue;
       
-      // 不要把自己当前正在回复的这条（目标消息）塞进 histories
-      // 因为等一下我们会在 aiBody 的 text 字段里传它，重复传会让 AI 混乱
+      // 只有目标评论本身不需要放进 histories，其他前因后果都要留着！
       if (msg.id === targetId) continue;
 
       const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
       
-      // 单条超过 50 字截断
+      // ================= 头尾保留截断法 =================
       let safeContent = msg.content;
       if (safeContent.length > 150) {
-        // safeContent = safeContent.slice(0, 47) + '...';
+        // 截取前 75 个字符和后 75 个字符，中间用省略号代替
+        safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
       }
+      // =================================================
 
       histories.push({
         role: isSelf ? 'assistant' : 'user',
@@ -95,19 +94,17 @@ async function fetchContext(item) {
       });
     }
 
-    // 核心修复：合并连续的相同 role
-    // 如果两条都是 user（比如别人连发两句），把它们合并成一条，防止接口报错
+    // 合并连续的相同 role（防止接口报错）
     const mergedHistories = [];
     for (const h of histories) {
       if (mergedHistories.length > 0 && mergedHistories[mergedHistories.length - 1].role === h.role) {
-        // 如果和上一条角色相同，拼接到上一条去
         mergedHistories[mergedHistories.length - 1].content += `\n${h.content}`;
       } else {
         mergedHistories.push(h);
       }
     }
 
-    // 只取最后 5 条
+    // 只取最后 10 条
     return mergedHistories.slice(-10);
     
   } catch (e) {
