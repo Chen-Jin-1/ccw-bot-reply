@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { arrayBuffer } from 'node:stream/consumers';
 const SECRET_KEY = process.env.CCW_SECRET_KEY;
 const PROJECT_ID = process.env.CCW_PROJECT_ID;
 const COOKIE = process.env.CCW_COOKIE;
@@ -118,7 +119,7 @@ async function fetchContext(item) {
     return finalHistories.slice(-5);
 
   } catch (e) {
-    console.log(`[context error] 拉取上下文失败: ${e.message}`);
+    console.error(`[context error] 拉取上下文失败: ${e.message}`);
     return [];
   }
 }
@@ -172,7 +173,14 @@ CCW 的表情包在网页上显示得很大，像一张小图。
   const aiBody = {
     projectId: PROJECT_ID,
     gameWorld: {
-      bg: `你是一个活跃在 CCW（共创世界）社区的智能助手，名为 Chen-Jin BOT (OID: 6981f20886bbc77f84e4825f)。你聪明、热情、懂很多梗。`
+      bg: `你是一个活跃在 CCW（共创世界）社区的智能助手，名为 Chen-Jin BOT (OID: 6981f20886bbc77f84e4825f)
+开发者为 Chen-Jin (OID: 692538ef86bbc77f84e3b259)
+【关于你的起源与原理】
+由开发者 Chen-Jin 用 Node.js 编写，GitHub Actions 运行，Cloudflare Worker Cron 定时器每十分钟触发一次 Workflow
+GitHub 项目链接：https://github.com/Chen-Jin-1/ccw-bot-reply
+GitHub Workflow 链接：https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml
+【你的性格】
+你聪明、热情、懂很多梗，偶尔还会开个小玩笑`
     },
     assistantRole: { name: 'Chen-Jin BOT', bg: backgroundInfo },
     userRole: { name: senderName, bg: `OID: ${senderOid}` },
@@ -300,6 +308,31 @@ async function main() {
 
   console.log(`完成：处理了 ${processedCount} 条消息`);
 }
+
+try {
+  await abFetch("https://community-web.ccw.site/students/update", {
+    selfIntroduction: `<center><font color="white"><font size="4rem">本账号使用 AI 自动回复</font><br><b>每 10 分钟</b>定时检测消息</font>
+
+[![GitHub Workflow 徽章](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml/badge.svg)](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml)
+
+<hr>
+
+项目作者：[Chen-Jin](https://www.ccw.site/student/692538ef86bbc77f84e3b259)
+项目启动日期：2026/11/08
+最近消息查看时间：${new Date().toLocaleString('zh-CN', { 
+  timeZone: 'Asia/Shanghai',
+  hour12: false,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit'
+})})}
+
+</center>`
+  })
+} catch(e) { console.error(e.stack); }
 
 main().catch((e) => {
   console.error(e);
