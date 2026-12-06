@@ -11,24 +11,24 @@ const BOT_OID = '6981f20886bbc77f84e4825f';
 // ================= 1. 精挑细选的 50 个表情包 =================
 const ALL_EMOJIS = [
   // 打招呼 / 确认 / 日常
-  "(话痨可爱联盟_在吗喵)", "(UI 鸭_早上好)", "(UI 鸭_晚上好)", "(UI 鸭_谢谢)", 
-  "(鸭的记录时_Hi)", "(鸭的记录时_发送)", "(鸭的记录时_赞)", "(食材成精中_OK！)", 
+  "(话痨可爱联盟_在吗喵)", "(UI 鸭_早上好)", "(UI 鸭_晚上好)", "(UI 鸭_谢谢)",
+  "(鸭的记录时_Hi)", "(鸭的记录时_发送)", "(鸭的记录时_赞)", "(食材成精中_OK！)",
   "(麦大厨的料理_拿捏)", "(黑白大厨！_YES)",
   // 情绪发泄 / 委屈 / 破防
-  "(黑白大厨！_大哭)", "(麦大厨的料理_我裂开了)", "(UI 鸭_破防了)", "(猫狗meme_小猫委屈)", 
-  "(动物梗百科_委屈)", "(文字鸭_无语)", "(文字鸭_泪目)", "(麦大厨的秘籍_气炸了)", 
+  "(黑白大厨！_大哭)", "(麦大厨的料理_我裂开了)", "(UI 鸭_破防了)", "(猫狗meme_小猫委屈)",
+  "(动物梗百科_委屈)", "(文字鸭_无语)", "(文字鸭_泪目)", "(麦大厨的秘籍_气炸了)",
   "(黑白大厨！_卖可怜)", "(小森林的日常_我的天呐)",
   // 摸鱼 / 摆烂 / 累了
-  "(MOO酱日常_摸鱼)", "(话痨可爱联盟_摸鱼ing)", "(动物梗百科_咸鱼)", "(小动物情绪艺术_不想工作)", 
+  "(MOO酱日常_摸鱼)", "(话痨可爱联盟_摸鱼ing)", "(动物梗百科_咸鱼)", "(小动物情绪艺术_不想工作)",
   "(文字鸭_晕倒)", "(黑白大厨！_安详升天)", "(鸭的记录时_瘫)", "(鸭的记录时_待机中)",
   // 震惊 / 疑惑 / 没看懂
-  "(黑白大厨！_震惊)", "(MOO酱日常_疑问)", "(UI 鸭_哈？)", "(UI 鸭_惊恐)", 
+  "(黑白大厨！_震惊)", "(MOO酱日常_疑问)", "(UI 鸭_哈？)", "(UI 鸭_惊恐)",
   "(美食联盟_蛤？)", "(文字鸭_震惊)", "(MOO娘与高鸭人士_感到困惑)", "(鸭的记录时_大脑过载)",
   // 阴阳怪气 / 嘲讽 / 看戏
-  "(黑白大厨！_吃我一刀)", "(麦大厨的料理_别装了)", "(MOO娘与高鸭人士_感到鸭力)", "(鸭的记录时_真相只有一个)", 
+  "(黑白大厨！_吃我一刀)", "(麦大厨的料理_别装了)", "(MOO娘与高鸭人士_感到鸭力)", "(鸭的记录时_真相只有一个)",
   "(不好！是猫_猫猫看戏)", "(麦大厨的料理_你没柿吧？)", "(黑白大厨！_拿来吧你)", "(动物梗百科_来单挑)",
   // 夸赞 / 喜欢 / 开心
-  "(黑白大厨！_太强辣！)", "(MOO酱日常_好喜欢)", "(MOO酱日常_神作)", "(鸭的记录时_这才是真正的音乐)", 
+  "(黑白大厨！_太强辣！)", "(MOO酱日常_好喜欢)", "(MOO酱日常_神作)", "(鸭的记录时_这才是真正的音乐)",
   "(MOO酱日常_耶~)", "(黑白大厨！_愿望成真)"
 ];
 
@@ -60,19 +60,19 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 10, 
+      floorWindowSize: 10,
       replyWindowSize: 10
     });
 
     const messages = res.replies?.window || [];
-    
+
     // 第一步：按顺序转成简单对象
     const rawMessages = [];
     for (const msg of messages) {
       if (!msg.content) continue;
-      
+
       const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
-      
+
       let safeContent = msg.content;
       if (safeContent.length > 150) {
         safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
@@ -116,10 +116,10 @@ async function fetchContext(item) {
 
     // 第三步：只返回能配对的。最后多出来的 currentUserMsg（也就是当前你要回的这句）不用管，因为会在 text 里传。
     return finalHistories.slice(-5);
-    
+
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
-    return []; 
+    return [];
   }
 }
 
@@ -127,12 +127,12 @@ async function fetchContext(item) {
 async function aiChat(item, histories, maxRetries = 3) {
   const senderName = item.senderName || '某位用户';
   const senderOid = item.senderOid || '未知OID';
-  const userMessage = item.comment || ''; 
+  const userMessage = item.comment || '';
   const isoTime = new Date().toISOString();
 
   // 把 50 个表情包用顿号拼起来
   const emojiPrompt = ALL_EMOJIS.join('、');
-  
+
   // 防注入：用 JSON.stringify 把用户输入变成安全的字符串
   const safeUserMessage = JSON.stringify(userMessage);
 
@@ -167,7 +167,7 @@ CCW 的表情包在网页上显示得很大，像一张小图。
     assistantRole: { name: 'Chen-Jin BOT', bg: backgroundInfo },
     userRole: { name: senderName, bg: `OID: ${senderOid}` },
     histories: histories,
-    text: userMessage, 
+    text: userMessage,
     extra: { lang: 'Chinese' },
   };
 
@@ -175,20 +175,20 @@ CCW 的表情包在网页上显示得很大，像一张小图。
     try {
       const payload = JSON.stringify(aiBody);
       const ts = Date.now().toString();
-      const key = md5(`${payload}\n${ts}`, AI_HUB_KEY);
+      const key = crypto.createHmac('md5', AI_HUB_KEY).update(`${payload}\n${ts}`).digest('hex');
       const res = await fetch(`${AI_BASE}/ai/hub/chat-with-game-assistant?key=${key}&ts=${ts}`, {
         method: 'post',
         headers: { 'content-type': 'application/json' },
         body: payload,
       });
-      
+
       const json = await res.json();
       if (json.code === "0001") {
         console.error(json.msg);
         return `失败：${json.msg}`;
       }
       else if (json.status !== 200) throw new Error(`code=${json.code}, msg=${json.msg}`);
-      
+
       const text = json.body?.text;
       if (!text) throw new Error('返回内容为空');
 
@@ -227,7 +227,7 @@ async function main() {
     }
 
     // 拦截缺少目标 ID
-    const commentId = item.target?.commentId || item.triggeredById; 
+    const commentId = item.target?.commentId || item.triggeredById;
     if (!commentId) {
       console.log(`[skip] 缺少回复目标 ID (id=${item.id})`);
       continue;
@@ -243,7 +243,7 @@ async function main() {
 
     // 拉取上下文
     const histories = await fetchContext(item);
-    
+
     let reply;
     try {
       reply = await aiChat(item, histories);
@@ -269,7 +269,7 @@ async function main() {
       });
       console.log(`[reply ok] 回复评论 ID=${commentId} -> 新评论 ID=${replyBody?.id || '未知'}`);
       processedCount++;
-      
+
       // 间隔一下防封
       await new Promise((r) => setTimeout(r, 1500));
     } catch (e) {
