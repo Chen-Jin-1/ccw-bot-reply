@@ -127,13 +127,22 @@ async function fetchContext(item) {
 async function aiChat(item, histories, maxRetries = 3) {
   const senderName = item.senderName || '某位用户';
   const senderOid = item.senderOid || '未知OID';
-  const userMessage = item.comment || '';
-  const isoTime = new Date().toISOString();
+  
+  // 用户最新发的话
+  const userComment = item.comment || ''; 
+  // 用户点击回复的那条原消息（不管新旧，只要有，就是上下文锚点）
+  const repliedMessage = item.message || item.content?.message || ''; 
 
-  // 把 50 个表情包用顿号拼起来
-  const emojiPrompt = ALL_EMOJIS.join('、');
+  let userMessage = userComment;
+  
+  // 只要用户在“回复”某条特定消息，不管距离多久，都明确告诉 AI 靶子在哪
+  if (repliedMessage) {
+    // 截断一下原消息，防止原消息太长把 text 撑爆
+    const safeRepliedMsg = repliedMessage.length > 100 ? repliedMessage.slice(0, 97) + '...' : repliedMessage;
+    userMessage = `（你之前的原话是：“${safeRepliedMsg}”）\n用户回复：${userComment}`;
+  }
 
-  // 防注入：用 JSON.stringify 把用户输入变成安全的字符串
+  // 防注入转义
   const safeUserMessage = JSON.stringify(userMessage);
 
   const backgroundInfo = `
@@ -156,7 +165,7 @@ ${emojiPrompt}
 
 [表情包排版要求]
 CCW 的表情包在网页上显示得很大，像一张小图。
-为了不影响文字阅读，**如果你要使用表情包，请务必在表情包前面加上换行符（\n）**，让表情包单独占一行，不要让它在文字后面！
+为了不影响文字阅读，**如果你要使用表情包，请尽量在表情包前面加上换行符**，不要让它在文字后面！
 `;
 
   const aiBody = {
