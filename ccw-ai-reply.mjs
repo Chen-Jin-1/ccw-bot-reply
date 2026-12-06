@@ -156,7 +156,7 @@ async function aiChat(item, histories, maxRetries = 3) {
 [可用表情包格式]
 CCW 支持专属表情包格式：分类名_表情名 (带括号)。
 你可以从以下推荐中挑选 1 个放在合适的地方，不要滥用，**绝对不要自己编造不存在的名字**：
-${emojiPrompt}
+${ALL_EMOJIS.join('、')}
 
 [回复要求]
 1. 直接针对用户最新的话解答，自然、友好。
