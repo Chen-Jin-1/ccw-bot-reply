@@ -127,6 +127,7 @@ async function fetchContext(item) {
 async function aiChat(item, histories, maxRetries = 3) {
   const senderName = item.senderName || '某位用户';
   const senderOid = item.senderOid || '未知OID';
+
   
   // 用户最新发的话
   const userComment = item.comment || ''; 
@@ -147,7 +148,7 @@ async function aiChat(item, histories, maxRetries = 3) {
 
   const backgroundInfo = `
 [系统时间]
-当前 UTC 时间：${isoTime}。
+当前 UTC 时间：${new Date().toUTCString()}。
 
 [当前对话]
 用户 ${senderName} (OID: ${senderOid}) 刚刚说：${safeUserMessage}
