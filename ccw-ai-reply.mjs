@@ -1,7 +1,4 @@
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const md5 = require('./md5.cjs');
-
+import crypto from 'node:crypto';
 const SECRET_KEY = process.env.CCW_SECRET_KEY;
 const PROJECT_ID = process.env.CCW_PROJECT_ID;
 const COOKIE = process.env.CCW_COOKIE;
@@ -38,7 +35,7 @@ const ALL_EMOJIS = [
 async function abFetch(url, bodyObj) {
   const body = JSON.stringify(bodyObj);
   const timestamp = Date.now();
-  const signature = md5('ccw' + body + timestamp, SECRET_KEY);
+  const signature = crypto.createHmac('md5', SECRET_KEY).update('ccw' + body + timestamp).digest('hex');
   const res = await fetch(url, {
     method: 'post',
     body,
@@ -63,14 +60,14 @@ async function fetchContext(item) {
       subjectType: item.subjectType || 'PROFILE',
       sectionType: 'COMMENT',
       commentId: item.target.commentId,
-      floorWindowSize: 20, 
-      replyWindowSize: 20
+      floorWindowSize: 10, 
+      replyWindowSize: 10
     });
 
     const messages = res.replies?.window || [];
-    const histories = [];
-
-    // 老老实实把 window 里有的全拿出来
+    
+    // 第一步：按顺序转成简单对象
+    const rawMessages = [];
     for (const msg of messages) {
       if (!msg.content) continue;
       
@@ -81,20 +78,21 @@ async function fetchContext(item) {
         safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
       }
 
-      histories.push({
+      rawMessages.push({
         isSelf: isSelf,
         name: msg.commenter?.name || '用户',
         content: safeContent
       });
     }
 
-    // 转换成 CCW 接口要求的 { user, assistant } 格式
+    // 第二步：组合成 CCW 接口要求的 { user, assistant } 对
     const finalHistories = [];
     let currentUserMsg = null;
     let currentBotMsg = null;
 
-    for (const msg of histories) {
+    for (const msg of rawMessages) {
       if (!msg.isSelf) {
+        // 如果连续是用户的发言，合并在一起
         if (currentUserMsg && !currentBotMsg) {
           currentUserMsg += '\n' + `[${msg.name}]: ${msg.content}`;
         } else if (currentUserMsg && currentBotMsg) {
@@ -105,9 +103,9 @@ async function fetchContext(item) {
           currentUserMsg = `[${msg.name}]: ${msg.content}`;
         }
       } else {
-        // 遇到 BOT 发言，如果前面没有 user，说明这是很久以前的断层，兜底一下
+        // 如果是 BOT 的发言，但前面没有 user（极少见），给个兜底
         if (!currentUserMsg) {
-          currentUserMsg = "[系统提示]: （无前文）";
+          currentUserMsg = "[系统提示]: （延续的对话）";
         }
         currentBotMsg = msg.content;
         finalHistories.push({ user: currentUserMsg, assistant: currentBotMsg });
@@ -116,12 +114,7 @@ async function fetchContext(item) {
       }
     }
 
-    // 如果最后剩下一句话，比如当前正在回复的这条
-    if (currentUserMsg && !currentBotMsg) {
-       finalHistories.push({ user: currentUserMsg, assistant: "……" });
-    }
-
-    // 只取最近的 5 对
+    // 第三步：只返回能配对的。最后多出来的 currentUserMsg（也就是当前你要回的这句）不用管，因为会在 text 里传。
     return finalHistories.slice(-5);
     
   } catch (e) {
@@ -192,17 +185,17 @@ CCW 的表情包在网页上显示得很大，像一张小图。
       const json = await res.json();
       if (json.code === "0001") {
         console.error(json.msg);
-        break;
+        return `失败：${json.msg}`;
       }
-      if (json.status !== 200) throw new Error(`code=${json.code}, msg=${json.msg}`);
+      else if (json.status !== 200) throw new Error(`code=${json.code}, msg=${json.msg}`);
       
       const text = json.body?.text;
       if (!text) throw new Error('返回内容为空');
 
       return text;
     } catch (e) {
-      console.log(`[ai warn] 第 ${attempt} 次请求失败: ${e.message}`);
-      if (attempt === maxRetries) throw new Error(`AI 连续 ${maxRetries} 次请求失败`);
+      console.log(`[ai warn] 第 ${attempt} 次请求失败: ${e.stack}`);
+      if (attempt === maxRetries) return `AI 连续 ${maxRetries} 次请求失败: ${e.message}`;
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }

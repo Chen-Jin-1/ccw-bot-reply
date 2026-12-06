@@ -20,4 +20,4 @@ jobs:
           CCW_COOKIE: ${{ secrets.CCW_COOKIE }}
           CCW_SECRET_KEY: ${{ secrets.CCW_SECRET_KEY }}
           CCW_PROJECT_ID: ${{ secrets.CCW_PROJECT_ID }}
-        run: node scripts/ccw-ai-reply.mjs
+        run: node ccw-ai-reply.mjs
