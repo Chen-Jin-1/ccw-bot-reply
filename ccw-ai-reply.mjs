@@ -112,8 +112,9 @@ ${contextStr || '（暂无更早的上下文）'}
 用户 ${senderName} (OID: ${senderOid}) 刚刚对你说：${safeUserMessage}
 
 [特殊指令]
-如果你判断用户明确要求你关注某个人（比如他说“关注我”、“求关注”），请你在回复的**最开头**加上指令：/follow 目标用户的OID
-（OID可以从用户主页链接提取，或者就是当前发件人的 OID），例如：/follow 692538ef86bbc77f84e3b259
+如果你判断用户明确要求你关注某个人或几个人，请在你的回复最开头加上指令：/follow OID1,OID2,OID3,...
+（OID 可以从用户主页链接提取，或者就是当前发件人的 OID，OID 一般长度为 24）
+注意：多个 OID 之间用英文逗号隔开，不要加空格。
 指令后换行，再写你要对用户说的话。
 
 [可用表情包格式]
@@ -234,21 +235,28 @@ async function main() {
     if (!reply) continue;
 
     // 2. 解析特殊指令（关注）
-    // 匹配类似 /follow 692538ef86bbc77f84e3b259 这样的指令
-    const followMatch = reply.match(/^\/follow\s+([a-f0-9]{24})\n?/i);
+        // 匹配开头的 /follow 以及后面的所有 OID
+    // ([a-f0-9]{24}(?:,[a-f0-9]{24})*) 这个正则能匹配单个，也能匹配逗号隔开的多个
+    const followMatch = reply.match(/^\/follow\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
+    
     if (followMatch) {
-      const targetOid = followMatch[1];
-      // 从回复中剥掉指令，保留正常文本
-      reply = reply.replace(/^\/follow\s+[a-f0-9]{24}\n?/i, '').trim();
+      // 把抓到的 OID 字符串按逗号切开，变成数组
+      const targetOids = followMatch[1].split(',');
       
-      console.log(`[action] 准备关注用户: ${targetOid}`);
+      // 从回复中剥掉指令
+      reply = reply.replace(/^\/follow\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
+      
+      // 安全限制：一次最多只关注 5 个，防刷接口
+      const safeOids = targetOids.slice(0, 5);
+      
+      console.log(`[action] 准备批量关注 ${safeOids.length} 个用户:`, safeOids);
       try {
-        await abFetch(`${COMMUNITY_BASE}/study-community/following/follow`, {
-          followingOid: targetOid
+        await abFetch(`${COMMUNITY_BASE}/study-community/following/batch_follow`, {
+          followingOids: safeOids
         });
-        console.log(`[action] 关注成功`);
+        console.log(`[action] 批量关注成功！`);
       } catch (err) {
-        console.error(`[action] 关注失败:`, err.message);
+        console.error(`[action] 批量关注失败:`, err.message);
       }
       
       // 稍微等一下防封
