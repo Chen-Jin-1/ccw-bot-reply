@@ -53,7 +53,7 @@ async function abFetch(url, bodyObj) {
 }
 
 async function fetchContext(item) {
-  if (!item.target?.commentId || !item.subjectOid) return [];
+  if (!item.target?.commentId || !item.subjectOid) return '';
 
   try {
     const res = await abFetch(`${COMMUNITY_BASE}/comment/context`, {
@@ -66,93 +66,55 @@ async function fetchContext(item) {
     });
 
     const messages = res.replies?.window || [];
+    if (messages.length === 0) return '';
 
-    // 第一步：按顺序转成简单对象
-    const rawMessages = [];
+    let contextStr = '';
     for (const msg of messages) {
       if (!msg.content) continue;
+      
+      // 如果这句是当前的 userMessage，就跳过，因为等一下会在 [当前对话] 里显式传
+      if (String(msg.id) === String(item.target.commentId)) continue;
 
-      const isSelf = String(msg.commenter?.accountOid) === BOT_OID;
-
+      const name = msg.commenter?.name || '用户';
       let safeContent = msg.content;
       if (safeContent.length > 150) {
         safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
       }
-
-      rawMessages.push({
-        isSelf: isSelf,
-        name: msg.commenter?.name || '用户',
-        content: safeContent
-      });
+      
+      contextStr += `[${name}]: ${JSON.stringify(safeContent)}\n`;
     }
-
-    // 第二步：组合成 CCW 接口要求的 { user, assistant } 对
-    const finalHistories = [];
-    let currentUserMsg = null;
-    let currentBotMsg = null;
-
-    for (const msg of rawMessages) {
-      if (!msg.isSelf) {
-        // 如果连续是用户的发言，合并在一起
-        if (currentUserMsg && !currentBotMsg) {
-          currentUserMsg += '\n' + `[${msg.name}]: ${msg.content}`;
-        } else if (currentUserMsg && currentBotMsg) {
-          finalHistories.push({ user: currentUserMsg, assistant: currentBotMsg });
-          currentUserMsg = `[${msg.name}]: ${msg.content}`;
-          currentBotMsg = null;
-        } else {
-          currentUserMsg = `[${msg.name}]: ${msg.content}`;
-        }
-      } else {
-        // 如果是 BOT 的发言，但前面没有 user（极少见），给个兜底
-        if (!currentUserMsg) {
-          currentUserMsg = "[系统提示]: （延续的对话）";
-        }
-        currentBotMsg = msg.content;
-        finalHistories.push({ user: currentUserMsg, assistant: currentBotMsg });
-        currentUserMsg = null;
-        currentBotMsg = null;
-      }
-    }
-
-    // 第三步：只返回能配对的。最后多出来的 currentUserMsg（也就是当前你要回的这句）不用管，因为会在 text 里传。
-    return finalHistories.slice(-5);
-
+    
+    return contextStr.trim();
   } catch (e) {
-    console.error(`[context error] 拉取上下文失败: ${e.message}`);
-    return [];
+    console.log(`[context error] 拉取上下文失败: ${e.message}`);
+    return '';
   }
 }
 
-// ================= 3. AI 对话 =================
-async function aiChat(item, histories, maxRetries = 3) {
+async function aiChat(item, contextStr, maxRetries = 3) {
   const senderName = item.senderName || '某位用户';
   const senderOid = item.senderOid || '未知OID';
-
+  const userMessage = item.comment || '';
+  const isoTime = new Date().toISOString();
   
-  // 用户最新发的话
-  const userComment = item.comment || ''; 
-  // 用户点击回复的那条原消息（不管新旧，只要有，就是上下文锚点）
-  const repliedMessage = item.message || item.content?.message || ''; 
-
-  let userMessage = userComment;
-  
-  // 只要用户在“回复”某条特定消息，不管距离多久，都明确告诉 AI 靶子在哪
-  if (repliedMessage) {
-    // 截断一下原消息，防止原消息太长把 text 撑爆
-    const safeRepliedMsg = repliedMessage.length > 100 ? repliedMessage.slice(0, 97) + '...' : repliedMessage;
-    userMessage = `（你之前的原话是：“${safeRepliedMsg}”）\n用户回复：${userComment}`;
-  }
-
-  // 防注入转义
+  const emojiPrompt = ALL_EMOJIS.join('、');
   const safeUserMessage = JSON.stringify(userMessage);
 
   const backgroundInfo = `
 [系统时间]
-当前 UTC 时间：${new Date().toUTCString()}。
+当前 UTC 时间：${isoTime}。
+
+[楼层全景上下文]
+以下是这个留言板楼层最近的对话记录，你可以借此了解前因后果：
+${contextStr || '（暂无更早的上下文）'}
 
 [当前对话]
-用户 ${senderName} (OID: ${senderOid}) 刚刚说：${safeUserMessage}
+用户 ${senderName} (OID: ${senderOid}) 刚刚对你说：${safeUserMessage}
+
+[特殊指令（非常重要）]
+如果你判断用户明确要求你关注某个人（比如他说“关注我”、“求关注”），请你在回复的**最开头**加上指令：/follow 目标用户的OID
+（OID可以从用户主页链接提取，或者就是当前发件人的 OID），例如：/follow 692538ef86bbc77f84e3b259
+指令后换行，再写你要对用户说的话。
 
 [可用表情包格式]
 CCW 支持专属表情包格式：分类名_表情名 (带括号)。
@@ -184,7 +146,7 @@ GitHub Workflow 链接：https://github.com/Chen-Jin-1/ccw-bot-reply/actions/wor
     },
     assistantRole: { name: 'Chen-Jin BOT', bg: backgroundInfo },
     userRole: { name: senderName, bg: `OID: ${senderOid}` },
-    histories: histories,
+    histories: [],
     text: userMessage,
     extra: { lang: 'Chinese' },
   };
@@ -259,30 +221,56 @@ async function main() {
 
     console.log(`[comment] id=${commentId} sender=${item.senderName}`);
 
-    // 拉取上下文
-    const histories = await fetchContext(item);
-
+    // 1. 拉取全景文本
+    const contextStr = await fetchContext(item);
+    
     let reply;
     try {
-      reply = await aiChat(item, histories);
+      reply = await aiChat(item, contextStr);
     } catch (e) {
       console.error(`[ai error] id=${commentId}`, e.message);
-      unreadIdsToMark.pop();
       continue;
     }
     if (!reply) continue;
 
-    // ================= 新增：字数硬截断保护 =================
-    const MAX_LENGTH = 1997; // 留 3 个字符给省略号
+    // 2. 解析特殊指令（关注）
+    // 匹配类似 /follow 692538ef86bbc77f84e3b259 这样的指令
+    const followMatch = reply.match(/^\/follow\s+([a-f0-9]{24})\n?/i);
+    if (followMatch) {
+      const targetOid = followMatch[1];
+      // 从回复中剥掉指令，保留正常文本
+      reply = reply.replace(/^\/follow\s+[a-f0-9]{24}\n?/i, '').trim();
+      
+      console.log(`[action] 准备关注用户: ${targetOid}`);
+      try {
+        await abFetch(`${COMMUNITY_BASE}/study-community/following/follow`, {
+          followingOid: targetOid
+        });
+        console.log(`[action] 关注成功`);
+      } catch (err) {
+        console.error(`[action] 关注失败:`, err.message);
+      }
+      
+      // 稍微等一下防封
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+
+    // 3. 字数硬截断保护（移到指令解析之后）
+    const MAX_LENGTH = 1997;
     if (reply.length > MAX_LENGTH) {
       console.log(`[warn] 回复过长 (${reply.length} 字)，已强制截断至 2000 字以内`);
       reply = reply.slice(0, MAX_LENGTH) + '...';
     }
-    // ========================================================
+    
+    if (!reply) {
+       console.log(`[skip] 剥离指令后为空，跳过发送`);
+       continue;
+    }
 
+    // 4. 发送回复
     try {
       const replyBody = await abFetch(`${COMMUNITY_BASE}/comment/reply`, {
-        content: reply, // 这里传递的就是截断后的安全文本
+        content: reply,
         replyToId: commentId,
       });
       console.log(`[reply ok] 回复评论 ID=${commentId} -> 新评论 ID=${replyBody?.id || '未知'}`);
