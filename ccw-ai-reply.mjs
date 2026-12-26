@@ -32,7 +32,7 @@ function buildEmojiPrompt() {
     (groups[cat] ||= []).push(name);
   }
   return Object.entries(groups)
-    .map(([cat, names]) => `【${cat}】${names.join('、')}`)
+    .map(([cat, names]) => `(${cat})${names.join('、')}`)
     .join('\n');
 }
 
