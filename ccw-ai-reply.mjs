@@ -497,7 +497,7 @@ async function updateSelfIntro() {
     await abFetch('https://community-web.ccw.site/students/update', {
       selfIntroduction: `<center><font color="white"><font size="4rem">本账号使用 AI 自动回复</font><br><b>每 10 分钟</b>定时检测消息</font>
 
-[![GitHub Workflow 徽章](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml/badge.svg)](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml)
+[![Workflow 徽章](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml/badge.svg)](https://github.com/Chen-Jin-1/ccw-bot-reply/actions/workflows/ccw-ai-reply.yml)
 
 <hr>
 
