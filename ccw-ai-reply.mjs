@@ -142,10 +142,20 @@ async function fetchCreationDetail(oid) {
   let teamworkStr = '此作品为个人作品，无协作信息';
   const ts = res.teamworkStatus;
   if (ts?.currentTeamMemberList.length) {
+    const roleMap = {
+      ALL: '全能',
+      CODER: '程序',
+      UI_DESIGNER: '美术',
+      MUSIC_DESIGNER: '音乐',
+      CURATOR: '策划',
+      QA: '测试',
+      OTHER: '其他'
+    };
+
     const members = ts.currentTeamMemberList
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
       .map(m => {
-        const role = m.role || '未知';
+        const role = roleMap[m.role] || m.role || '未知';
         const auth = m.authority === 'ADMIN' ? '管理员' : '成员';
         const online = m.online === true ? '在线' : (m.online === false ? '离线' : '状态未知');
         return `${m.name || '匿名'} (OID: ${m.userOid}, ${auth}, ${role}, ${online})`;
@@ -268,9 +278,10 @@ ${cardStr || '（本条消息未附带可解析的卡片链接）'}
 指令后不要空多余的行，多个 OID 用英文逗号隔开。
 
 [可用表情包格式]
-CCW 支持 (分类名_表情名) 的格式，严禁使用下面不包含的表情包，不要擅自改变格式(保留)。下面是全部可用表情：
+CCW 支持 (分类名_表情名) 的格式，严禁使用下面不包含的表情包。
+全部可用表情：
 ${emojiPrompt}
-使用时外部必须包裹英文括号 ()，**禁止包裹中文括号 （）**
+使用时外部**必须由 () 而不是 （）包裹，禁止改为（）包裹**
 
 [回复要求]
 1. 自然、友好、懂梗。
