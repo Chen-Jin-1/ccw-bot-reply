@@ -116,23 +116,38 @@ async function fetchUserCard(oid) {
   const res = await abFetch(`${COMMUNITY_BASE}/user-card/detail`, { oid });
   const u = res?.user;
   if (!u) return null;
+
+  const rank = u.identityAuthRank || 'L0';
+  const rankMap = {
+    L0: '未认证',
+    L1: '手机号认证',
+    L2: '身份证认证（即已实名认证）'
+  };
+  const rankDesc = rankMap[rank] || rank;
+
   return `[用户卡片] ${u.name} (OID: ${u.oid})
 简介：${u.bio || '无'}
 粉丝：${u.statistics?.followerCount ?? '未知'}，关注：${u.statistics?.followingCount ?? '未知'}，获赞：${u.statistics?.likeCount ?? '未知'}
 关系：${u.followingStatus || '未知'}
-认证：${(u.approvalTags || []).map(t => t.name).filter(Boolean).join('、') || '无'}`;
+身份认证等级：${rank}（${rankDesc}）`;
 }
 
 async function fetchCreationDetail(oid) {
   const res = await abFetch(`${COMMUNITY_BASE}/creation/detail`, {
     oid, playback: 'PUBLISHED', accessKey: ''
   });
+  const rel = res.creationRelease || {};
+  const tags = Array.isArray(rel.tags) && rel.tags.length ? rel.tags[0] : '无';
+
   return `[作品卡片] 标题《${res.title || '无标题'}》
 作者：${res.student?.name || '未知'} (OID: ${res.studentOid || '未知'})
 简介：${res.description || '无'}
 数据：点赞 ${res.likeCount ?? 0}，收藏 ${res.favoriteCount ?? 0}，浏览 ${res.viewCount ?? 0}，评论 ${res.commentCount ?? 0}
 标签：${(res.tags || []).join('、') || '无'}
-版本：${res.creationRelease?.version || '未知'}，更新时间：${res.updatedAt ? new Date(res.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知'}`;
+最新版本：${rel.customVersion || '未知'}
+版本标签：${tags}
+本次更新日志：${rel.description || '无'}
+更新时间：${res.updatedAt ? new Date(res.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知'}`;
 }
 
 function draftToPlainText(rawContent) {
@@ -176,12 +191,12 @@ async function fetchPostDetail(slug) {
   const res = await abFetch(`${COMMUNITY_BASE}/post/detail`, { slug });
   let content = draftToPlainText(res.content || '');
   if (content.length > 2500) content = content.slice(0, 2500) + '\n...(文章过长，已截断)';
+
   return `[文章卡片] 标题《${res.title || '无标题'}》
 作者：${res.author?.name || '未知'} (OID: ${res.author?.oid || '未知'})
 发布：${res.publishedAt ? new Date(res.publishedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知'}
 标签：${(res.tags || []).join('、') || '无'}
-正文摘要：
-${content || '（无内容）'}`;
+正文摘要（JSON 字符串）：${JSON.stringify(content)}`;
 }
 
 async function enrichLeadingCard(commentText) {
