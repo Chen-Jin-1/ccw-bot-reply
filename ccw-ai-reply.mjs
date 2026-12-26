@@ -125,10 +125,10 @@ async function fetchUserCard(oid) {
   };
   const rankDesc = rankMap[rank] || rank;
 
-  return `[用户卡片] ${u.name} (OID: ${u.oid})
+  return `[用户卡片] ${u.name} (名称保留所有符号，OID: ${u.oid})
 简介：${u.bio || '无'}
 粉丝：${u.statistics?.followerCount ?? '未知'}，关注：${u.statistics?.followingCount ?? '未知'}，获赞：${u.statistics?.likeCount ?? '未知'}
-关系：${u.followingStatus || '未知'}
+关系（对于你）：${u.followingStatus || '未知'}
 身份认证等级：${rank}（${rankDesc}）`;
 }
 
