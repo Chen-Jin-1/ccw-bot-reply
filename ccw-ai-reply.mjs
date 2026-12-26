@@ -28,11 +28,10 @@ function buildEmojiPrompt() {
   for (const key of Object.keys(EMOJI_MAP)) {
     const idx = key.indexOf('_');
     const cat = idx >= 0 ? key.slice(0, idx) : '其他';
-    const name = idx >= 0 ? key.slice(idx + 1) : key;
-    (groups[cat] ||= []).push(name);
+    (groups[cat] ||= []).push(key);
   }
   return Object.entries(groups)
-    .map(([cat, names]) => `(${cat})${names.join('、')}`)
+    .map(([cat, keys]) => `【${cat}】${keys.map(k => `(${k})`).join('')}`)
     .join('\n');
 }
 
@@ -269,7 +268,7 @@ ${cardStr || '（本条消息未附带可解析的卡片链接）'}
 指令后不要空多余的行，多个 OID 用英文逗号隔开。
 
 [可用表情包格式]
-CCW 支持 (分类名_表情名) 的格式，严禁使用下面不包含的表情包，不要擅自改变格式。下面是全部可用表情：
+CCW 支持 (分类名_表情名) 的格式，严禁使用下面不包含的表情包，不要擅自改变格式(保留)。下面是全部可用表情：
 ${emojiPrompt}
 使用时外部必须包裹英文括号 ()，**禁止包裹中文括号 （）**
 
