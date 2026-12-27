@@ -55,6 +55,31 @@ async function abFetch(url, bodyObj) {
   return json.body;
 }
 
+// ================= 短链展开 =================
+async function expandShortUrls(text) {
+  if (!text) return text;
+  const re = /https?:\/\/ccw\.site\/s\/[A-Za-z0-9]+/gi;
+  const matches = [...new Set(text.match(re) || [])];
+  if (!matches.length) return text;
+
+  const mapping = new Map();
+  await Promise.all(matches.map(async (shortUrl) => {
+    try {
+      const res = await abFetch(`${COMMUNITY_BASE}/short_url/decompress`, { shortUrlCode: shortUrl });
+      const longUrl = typeof res === 'string' ? res : (res?.url || null);
+      if (longUrl) mapping.set(shortUrl, longUrl);
+    } catch (e) {
+      console.log(`[short] 短链解析失败 ${shortUrl}: ${e.message}`);
+    }
+  }));
+
+  let out = text;
+  for (const [shortUrl, longUrl] of mapping) {
+    out = out.split(shortUrl).join(longUrl);
+  }
+  return out;
+}
+
 // ================= 楼层上下文 =================
 async function fetchContext(item) {
   if (!item.target?.commentId || !item.subjectOid) return '';
@@ -67,22 +92,36 @@ async function fetchContext(item) {
       floorWindowSize: 10,
       replyWindowSize: 10
     });
-    const messages = res.replies?.window || [];
-    if (messages.length === 0) return '';
-    let contextStr = '';
-    for (const msg of messages) {
-      if (!msg.content) continue;
-      if (String(msg.id) === String(item.target.commentId)) continue;
-      const name = msg.commenter?.name || '用户';
+
+    const lines = [];
+    const pushMsg = (msg, prefix = '') => {
+      if (!msg || !msg.content) return;
+      const name = msg.commenter?.name || msg.commenter?.accountOid || '用户';
       const oid = msg.commenter?.accountOid || '未知OID';
       const time = msg.createdAt
         ? new Date(msg.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
         : '未知时间';
       let safeContent = msg.content;
       if (safeContent.length > 150) safeContent = safeContent.slice(0, 75) + '...' + safeContent.slice(-75);
-      contextStr += `[${time}] ${name} (OID:${oid}): ${JSON.stringify(safeContent)}\n`;
+      lines.push(`${prefix}[${time}] ${name} (OID:${oid}): ${JSON.stringify(safeContent)}`);
+    };
+
+    const floorId = res?.anchor?.floorId;
+    const floors = res?.floors || [];
+    const parentFloor = floors.find(f => String(f.id) === String(floorId));
+    if (parentFloor && String(parentFloor.id) !== String(item.target.commentId)) {
+      pushMsg(parentFloor, '[主楼] ');
     }
-    return contextStr.trim();
+
+    const messages = res?.replies?.window || [];
+    for (const msg of messages) {
+      if (!msg.content) continue;
+      if (String(msg.id) === String(item.target.commentId)) continue;
+      if (String(msg.id) === String(floorId)) continue;
+      pushMsg(msg);
+    }
+
+    return lines.join('\n').trim();
   } catch (e) {
     console.log(`[context error] 拉取上下文失败: ${e.message}`);
     return '';
@@ -92,20 +131,20 @@ async function fetchContext(item) {
 // ================= 卡片链接解析 =================
 function parseLeadingLink(text) {
   if (!text) return null;
-  const m = text.match(/^\s*(https?:\/\/[^\s]+)/);
-  return m ? m[1] : null;
+  const m = text.match(/^\s*(https?:\/\/[^\s]+)/) || text.match(/(https?:\/\/[^\s]+)/);
+  return m ? (m[1] || m[0]) : null;
 }
 
 function classifyLink(url) {
   if (!url) return null;
-  let m = url.match(/ccw\.site\/student\/([a-f0-9]{24})/i);
+  let m = url.match(/ccw\.site\/student\/([a-f0-9]{24})(?:[/?#\s]|$)/i);
   if (m) return { type: 'user', oid: m[1] };
 
-  m = url.match(/ccw\.site\/detail\/([a-f0-9]{24})/i);
+  m = url.match(/ccw\.site\/detail\/([a-f0-9]{24})(?:[/?#\s]|$)/i);
   if (m) return { type: 'creation', oid: m[1] };
 
-  m = url.match(/learn\.ccw\.site\/article\/([a-f0-9-]{36})/i) ||
-      url.match(/ccw\.site\/post\/([a-f0-9-]{36})/i);
+  m = url.match(/learn\.ccw\.site\/article\/([a-f0-9-]{36})(?:[/?#\s]|$)/i) ||
+      url.match(/ccw\.site\/post\/([a-f0-9-]{36})(?:[/?#\s]|$)/i);
   if (m) return { type: 'post', slug: m[1] };
 
   return null;
@@ -124,7 +163,7 @@ async function fetchUserCard(oid) {
   };
   const rankDesc = rankMap[rank] || rank;
 
-  return `[用户卡片] ${u.name} (名称保留所有符号，OID: ${u.oid})
+  return `[用户卡片] ${u.name} (OID: ${u.oid})
 简介：${u.bio || '无'}
 粉丝：${u.statistics?.followerCount ?? '未知'}，关注：${u.statistics?.followingCount ?? '未知'}，获赞：${u.statistics?.likeCount ?? '未知'}
 关系（对于你）：${u.followingStatus || '未知'}
@@ -136,12 +175,11 @@ async function fetchCreationDetail(oid) {
     oid, playback: 'PUBLISHED', accessKey: ''
   });
   const rel = res.creationRelease || {};
-  const versionTag = rel?.tags[0] || '无';
+  const versionTag = rel?.tags?.[0] || '无';
 
-  // 协作信息
   let teamworkStr = '此作品为个人作品，无协作信息';
   const ts = res.teamworkStatus;
-  if (ts?.currentTeamMemberList.length) {
+  if (ts?.currentTeamMemberList?.length) {
     const roleMap = {
       ALL: '全能',
       CODER: '程序',
@@ -219,6 +257,7 @@ async function fetchPostDetail(slug) {
   if (content.length > 2500) content = content.slice(0, 2500) + '\n...(文章过长，已截断)';
 
   return `[文章卡片] 标题《${res.title || '无标题'}》
+OID：${res.oid || '未知'}
 作者：${res.author?.name || '未知'} (OID: ${res.author?.oid || '未知'})
 发布：${res.publishedAt ? new Date(res.publishedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知'}
 标签：${(res.tags || []).join('、') || '无'}
@@ -226,8 +265,9 @@ async function fetchPostDetail(slug) {
 }
 
 async function enrichLeadingCard(commentText) {
-  const url = parseLeadingLink(commentText);
+  let url = parseLeadingLink(commentText);
   if (!url) return '';
+  url = await expandShortUrls(url);
   const info = classifyLink(url);
   if (!info) return '';
   try {
@@ -239,6 +279,16 @@ async function enrichLeadingCard(commentText) {
     return '';
   }
   return '';
+}
+
+async function enrichCardsForGroup(items) {
+  const parts = [];
+  for (const item of items) {
+    const text = await expandShortUrls(item.comment || '');
+    const card = await enrichLeadingCard(text);
+    if (card) parts.push(card);
+  }
+  return parts.join('\n\n');
 }
 
 // ================= AI 对话 =================
@@ -273,9 +323,11 @@ ${cardStr || '（本条消息未附带可解析的卡片链接）'}
 若用户评论开头带这些链接，上方“卡片解析结果”里已附有详情，可直接使用。
 
 [特殊指令]
-1. 用户要求关注某人：回复最开头输出 /follow OID1,OID2,OID3,...，换行后写人话。
-2. 用户要求给作品点赞：回复最开头输出 /like 作品OID，换行后写人话。
-指令后不要空多余的行，多个 OID 用英文逗号隔开。
+1. 关注用户：/follow OID1,OID2,...（多个用英文逗号，最多 5 个，走批量关注接口）
+2. 作品点赞：/like OID1,OID2,...（多个用英文逗号，逐个点赞）
+3. 文章点赞：/like_post OID1,OID2,...（多个用英文逗号，逐个点赞，参数为文章详情返回的 oid 不是 slug）
+4. 作品收藏：/favorite OID1,OID2,...（仅当用户明确要求收藏、且作品数据较好如浏览 5000+、点赞 100+ 时才用；普通夸赞用 /like）
+指令后换行再写人话，不要空多余行，多个 OID 用英文逗号。
 
 [可用表情包格式]
 CCW 支持 (分类名_表情名) 的格式，严禁使用下面不包含的表情包。
@@ -417,64 +469,145 @@ async function uploadSvgReply(text, meta = {}) {
   return policy.resourceUrl;
 }
 
+// ================= 动作解析 =================
+async function handleActions(reply) {
+  // /follow 批量关注
+  const followMatch = reply.match(/^\/follow\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
+  if (followMatch) {
+    const oids = [...new Set(followMatch[1].split(','))].slice(0, 5);
+    reply = reply.replace(/^\/follow\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
+    console.log(`[action] 批量关注:`, oids);
+    try {
+      await abFetch(`${COMMUNITY_BASE}/study-community/following/batch_follow`, { followingOids: oids });
+    } catch (e) { console.error(`[action] 关注失败:`, e.message); }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+
+  // /like 批量作品点赞
+  const likeMatch = reply.match(/^\/like\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
+  if (likeMatch) {
+    const oids = [...new Set(likeMatch[1].split(','))].slice(0, 5);
+    reply = reply.replace(/^\/like\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
+    console.log(`[action] 批量作品点赞:`, oids);
+    for (const oid of oids) {
+      try {
+        await abFetch(`${COMMUNITY_BASE}/creation_stats/like`, { oid, action: 'LIKE' });
+        console.log(`[action] 作品点赞成功: ${oid}`);
+      } catch (e) { console.error(`[action] 作品点赞失败 ${oid}:`, e.message); }
+      await new Promise(r => setTimeout(r, 800));
+    }
+  }
+
+  // /like_post 批量文章点赞
+  const likePostMatch = reply.match(/^\/like_post\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
+  if (likePostMatch) {
+    const oids = [...new Set(likePostMatch[1].split(','))].slice(0, 5);
+    reply = reply.replace(/^\/like_post\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
+    console.log(`[action] 批量文章点赞:`, oids);
+    for (const oid of oids) {
+      try {
+        await abFetch(`${COMMUNITY_BASE}/post/like`, { relatedEntityId: oid });
+        console.log(`[action] 文章点赞成功: ${oid}`);
+      } catch (e) { console.error(`[action] 文章点赞失败 ${oid}:`, e.message); }
+      await new Promise(r => setTimeout(r, 800));
+    }
+  }
+
+  // /favorite 批量收藏
+  const favMatch = reply.match(/^\/favorite\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
+  if (favMatch) {
+    const oids = [...new Set(favMatch[1].split(','))].slice(0, 3);
+    reply = reply.replace(/^\/favorite\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
+    console.log(`[action] 批量作品收藏:`, oids);
+    for (const oid of oids) {
+      try {
+        await abFetch(`${COMMUNITY_BASE}/creation_favorite/favorite`, { creationOid: oid });
+        console.log(`[action] 收藏成功: ${oid}`);
+      } catch (e) { console.error(`[action] 收藏失败 ${oid}:`, e.message); }
+      await new Promise(r => setTimeout(r, 800));
+    }
+  }
+
+  return reply.replace(/^[:\s.\-]+/, '').trim();
+}
+
+// ================= 通知翻页 =================
+async function fetchAllUnreadNotifications(maxPages = 5) {
+  const all = [];
+  let cursor = null;
+  let readToken = null;
+  const markedIds = new Set();
+
+  for (let page = 1; page <= maxPages; page++) {
+    const body = { group: 'REPLY', pageSize: 20 };
+    if (cursor) body.cursor = cursor;
+
+    const res = await abFetch(`${COMMUNITY_BASE}/notification/v3/page`, body);
+    const items = res.items || [];
+    if (!readToken) readToken = res.readToken || null;
+    if (items.length === 0) break;
+
+    let hitRead = false;
+    for (const item of items) {
+      if (item.readState === 'READ') { hitRead = true; break; }
+      all.push(item);
+      markedIds.add(item.id);
+    }
+
+    if (hitRead) break;
+    if (!res.hasMore || !res.nextCursor) break;
+    cursor = res.nextCursor;
+  }
+
+  return { items: all, markedIds: [...markedIds], readToken };
+}
+
 // ================= 主流程 =================
 async function main() {
-  const pageBody = await abFetch(`${COMMUNITY_BASE}/notification/v3/page`, { group: 'REPLY', pageSize: 20 });
-  const list = pageBody.items || [];
-  const readToken = pageBody.readToken;
-  console.log(`[page] 拉到 ${list.length} 条记录`);
-  if (list.length === 0) return;
+  const { items, markedIds, readToken } = await fetchAllUnreadNotifications(5);
+  console.log(`[page] 合计未读 ${items.length} 条（跨页）`);
+  if (items.length === 0) return;
 
-  const unreadIdsToMark = [];
+  // 按发送者分组
+  const groupsMap = new Map();
+  for (const item of items) {
+    const key = item.senderOid || item.senderName || 'unknown';
+    if (!groupsMap.has(key)) groupsMap.set(key, []);
+    groupsMap.get(key).push(item);
+  }
+  const groups = [...groupsMap.values()];
+  console.log(`[group] 合并为 ${groups.length} 个发送者`);
+
   let processedCount = 0;
 
-  for (const item of list) {
-    if (item.readState === 'READ') { console.log(`[stop] 遇到已读`); break; }
-    unreadIdsToMark.push(item.id);
+  for (const group of groups) {
+    const anchorItem = group[0];
+    if (anchorItem.target?.type === 'NONE' || anchorItem.actions?.reply === false) continue;
 
-    if (item.target?.type === 'NONE' || item.actions?.reply === false) continue;
-    const commentId = item.target?.commentId || item.triggeredById;
+    const commentId = anchorItem.target?.commentId || anchorItem.triggeredById;
     if (!commentId) continue;
-    if (String(item.senderOid) === BOT_OID) continue;
+    if (String(anchorItem.senderOid) === BOT_OID) continue;
 
-    console.log(`[comment] id=${commentId} sender=${item.senderName}`);
+    // 多条评论合并为 AI 输入
+    const mergedComment = group
+      .map(it => `[评论 ${it.id}] ${it.comment || ''}`)
+      .join('\n');
+    const enrichedItem = { ...anchorItem, comment: mergedComment };
 
-    const contextStr = await fetchContext(item);
-    const cardStr = await enrichLeadingCard(item.comment || '');
-    console.log(`[enrich] 卡片解析：${cardStr ? '已注入' : '无'}`);
+    const contextStr = await fetchContext(anchorItem);
+    const cardStr = await enrichCardsForGroup(group);
+    console.log(`[group] ${anchorItem.senderName} 共 ${group.length} 条，卡片解析：${cardStr ? '已注入' : '无'}`);
 
     let reply;
     try {
-      reply = await aiChat(item, contextStr, cardStr);
+      reply = await aiChat(enrichedItem, contextStr, cardStr);
     } catch (e) {
-      console.error(`[ai error] id=${commentId}`, e.message);
+      console.error(`[ai error] sender=${anchorItem.senderName}`, e.message);
       continue;
     }
     if (!reply) continue;
 
-    // /follow
-    const followMatch = reply.match(/^\/follow\s+([a-f0-9]{24}(?:,[a-f0-9]{24})*)\n?/i);
-    if (followMatch) {
-      const oids = [...new Set(followMatch[1].split(','))].slice(0, 5);
-      reply = reply.replace(/^\/follow\s+[a-f0-9]{24}(?:,[a-f0-9]{24})*\n?/i, '').trim();
-      console.log(`[action] 批量关注:`, oids);
-      try {
-        await abFetch(`${COMMUNITY_BASE}/study-community/following/batch_follow`, { followingOids: oids });
-      } catch (e) { console.error(`[action] 关注失败:`, e.message); }
-      await new Promise(r => setTimeout(r, 1000));
-    }
-
-    // /like
-    const likeMatch = reply.match(/^\/like\s+([a-f0-9]{24})\n?/i);
-    if (likeMatch) {
-      const oid = likeMatch[1];
-      reply = reply.replace(/^\/like\s+[a-f0-9]{24}\n?/i, '').trim();
-      console.log(`[action] 作品点赞:`, oid);
-      try {
-        await abFetch(`${COMMUNITY_BASE}/creation_stats/like`, { oid, action: 'LIKE' });
-      } catch (e) { console.error(`[action] 点赞失败:`, e.message); }
-      await new Promise(r => setTimeout(r, 1000));
-    }
+    reply = await handleActions(reply);
 
     const MAX_LEN = 1800;
     let finalReply = reply;
@@ -482,7 +615,7 @@ async function main() {
       console.log(`[svg] 回复过长 (${finalReply.length} 字)，生成 SVG 卡片...`);
       try {
         const url = await uploadSvgReply(finalReply, {
-          replyToName: item.senderName,
+          replyToName: anchorItem.senderName,
           replyToCommentId: commentId,
         });
         finalReply = finalReply.slice(0, 1000) + `\n\n（回复内容过长，完整版请看：${url}）`;
@@ -508,14 +641,14 @@ async function main() {
     }
   }
 
-  if (unreadIdsToMark.length > 0) {
+  if (markedIds.length > 0) {
     try {
       await abFetch(`${COMMUNITY_BASE}/notification/v3/mark_read`, {
-        group: 'REPLY', filter: 'ALL', readToken, ids: unreadIdsToMark
+        group: 'REPLY', filter: 'ALL', readToken, ids: markedIds
       });
     } catch (e) { console.error(`[mark_read error]`, e.message); }
   }
-  console.log(`完成：处理了 ${processedCount} 条消息`);
+  console.log(`完成：处理了 ${processedCount} 组消息`);
 }
 
 // ================= 更新自我介绍 =================
